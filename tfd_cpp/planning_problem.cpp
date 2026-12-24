@@ -51,12 +51,17 @@ namespace tfd_cpp
         }
     }
 
-    State PlanningProblem::GetInitialState() const
+    const PlanningDomain& PlanningProblem::GetPlanningDomain() const
+    {
+        return m_planningDomain;
+    }
+
+    const State& PlanningProblem::GetInitialState() const
     {
         return m_initialState;
     }
 
-    Task PlanningProblem::GetTopLevelTask() const
+    const Task& PlanningProblem::GetTopLevelTask() const
     {
         return m_topLevelTask;
     }

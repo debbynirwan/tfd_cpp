@@ -1,5 +1,7 @@
 #include "planning_domain.h"
 
+#include <stdexcept>
+
 namespace tfd_cpp {
 
     PlanningDomain::PlanningDomain(const std::string& domainName) : 
@@ -9,30 +11,22 @@ namespace tfd_cpp {
 
     void PlanningDomain::AddOperator(const std::string& taskName, const OperatorFunction& operatorFunc)
     {
-        auto operators = m_operatorTable.find(taskName);
+        if (TaskIsMethod(taskName))
+        {
+            throw std::invalid_argument(taskName + " is already the name of a method");
+        }
 
-        if (operators == m_operatorTable.end())
-        {
-            m_operatorTable[taskName] = Operators{operatorFunc};
-        }
-        else
-        {
-            operators->second.push_back(operatorFunc);
-        }
+        m_operatorTable[taskName].push_back(operatorFunc);
     }
 
     void PlanningDomain::AddMethod(const std::string& taskName, const MethodFunction& methodFunc)
     {
-        auto methods = m_methodTable.find(taskName);
+        if (TaskIsOperator(taskName))
+        {
+            throw std::invalid_argument(taskName + " is already the name of an operator");
+        }
 
-        if (methods == m_methodTable.end())
-        {
-            m_methodTable[taskName] = Methods{methodFunc};
-        }
-        else
-        {
-            methods->second.push_back(methodFunc);
-        }
+        m_methodTable[taskName].push_back(methodFunc);
     }
 
     std::optional<OperatorsWithParams> PlanningDomain::GetApplicableOperators(const State& currentState, const Task& task) const
@@ -44,18 +38,14 @@ namespace tfd_cpp {
             return std::nullopt;
         }
 
-        for (const auto& element : m_operatorTable)
+        if (const auto* operators = FindOperators(task.taskName))
         {
-            if (element.first == task.taskName)
+            for (const auto& _operator : *operators)
             {
-                for (const auto& _operator : element.second)
+                if (_operator(currentState, task.parameters))
                 {
-                    if (_operator(currentState, task.parameters))
-                    {
-                        operatorsWithParams.emplace_back(task, _operator);
-                    }
+                    operatorsWithParams.emplace_back(task, _operator);
                 }
-                break;
             }
         }
 
@@ -71,32 +61,40 @@ namespace tfd_cpp {
             return std::nullopt;
         }
         
-        for (const auto& element : m_methodTable)
+        if (const auto* methods = FindMethods(task.taskName))
         {
-            if (element.first == task.taskName)
+            for (const auto& method : *methods)
             {
-                for (const auto& method : element.second)
+                if (method(currentState, task.parameters))
                 {
-                    if (method(currentState, task.parameters))
-                    {
-                        methodsWithParams.emplace_back(task, method);
-                    }
+                    methodsWithParams.emplace_back(task, method);
                 }
-                break;
             }
         }
 
         return methodsWithParams;
     }
 
+    const Operators* PlanningDomain::FindOperators(const std::string& taskName) const
+    {
+        const auto operators = m_operatorTable.find(taskName);
+        return operators == m_operatorTable.end() ? nullptr : &operators->second;
+    }
+
+    const Methods* PlanningDomain::FindMethods(const std::string& taskName) const
+    {
+        const auto methods = m_methodTable.find(taskName);
+        return methods == m_methodTable.end() ? nullptr : &methods->second;
+    }
+
     bool PlanningDomain::TaskIsOperator(const std::string& taskName) const
     {
-        return (m_operatorTable.find(taskName) != m_operatorTable.end());
+        return FindOperators(taskName) != nullptr;
     }
 
     bool PlanningDomain::TaskIsMethod(const std::string& taskName) const
     {
-        return (m_methodTable.find(taskName) != m_methodTable.end());
+        return FindMethods(taskName) != nullptr;
     }
 
     std::ostream& operator<<(std::ostream& os, const Task& task)

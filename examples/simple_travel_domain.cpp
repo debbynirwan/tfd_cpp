@@ -151,10 +151,10 @@ namespace simple_travel
             if (personLocation)
             {
                 simpleTravelState.SetLocationOf(taxi, personLocation.value());
+                newState.data = simpleTravelState;
+
+                return newState;
             }
-            newState.data = simpleTravelState;
-            
-            return newState;
         }
         catch(const std::exception& e)
         {
@@ -193,9 +193,9 @@ namespace simple_travel
                         simpleTravelState.SetLocationOf(taxi, dst);
                         simpleTravelState.SetOwe(person, simpleTravelState.TaxiRate(distance.value()));
                         newState.data = simpleTravelState;
-                    }
 
-                    return newState;
+                        return newState;
+                    }
                 }
             }
         }
@@ -228,7 +228,7 @@ namespace simple_travel
                     
                     simpleTravelState.SetCashOwnedBy(person, cashOwned.value() - owe.value());
                     simpleTravelState.SetOwe(person, 0);
-                    newState.data = state;
+                    newState.data = simpleTravelState;
 
                     return newState;
                 }
@@ -251,7 +251,6 @@ namespace simple_travel
         try
         {
             const auto& person = std::any_cast<SimpleTravelState::Object>(parameters[0]);
-            const auto& taxi = std::any_cast<SimpleTravelState::Object>(parameters[1]);
             const auto& src = std::any_cast<SimpleTravelState::Location>(parameters[2]);
             const auto& dst = std::any_cast<SimpleTravelState::Location>(parameters[3]);
             auto simpleTravelState = std::any_cast<SimpleTravelState>(state.data);
@@ -315,7 +314,7 @@ namespace simple_travel
                         payDriver.taskName = PAY_DRIVER;
                         payDriver.parameters.push_back(person);
 
-                        std::vector<tfd_cpp::Task> subtasks{payDriver, rideTaxi, callTaxi};
+                        std::vector<tfd_cpp::Task> subtasks{callTaxi, rideTaxi, payDriver};
                         
                         return subtasks;
                     }
@@ -347,7 +346,7 @@ namespace simple_travel
         return planningDomain;
     }
 
-    std::ostream& operator<<(std::ostream& os, const SimpleTravelState& state)
+    std::ostream& operator<<(std::ostream& os, const SimpleTravelState&)
     {
         os << "SimpleTravelState";
         return os;

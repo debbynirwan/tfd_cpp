@@ -1,138 +1,152 @@
 #include "tfd.h"
-#include <iostream>
-#include <boost/log/core.hpp>
-#include <boost/log/trivial.hpp>
-#include <boost/log/expressions.hpp>
-#include <boost/log/sinks/text_file_backend.hpp>
-#include <boost/log/utility/setup/file.hpp>
-#include <boost/log/utility/setup/common_attributes.hpp>
-#include <boost/log/sources/severity_logger.hpp>
-#include <boost/log/sources/record_ostream.hpp>
+
+#include <deque>
+#include <memory>
+#include <vector>
 
 namespace tfd_cpp
 {
-    namespace logging = boost::log;
-
-    TFD::TFD(const PlanningProblem& planningProblem) : 
-        m_planningProblem(planningProblem)
+    namespace
     {
-        logging::add_file_log("tfd_cpp.log");
+        // The remaining tasks form a linked list, so that branches of the search can share them.
+        struct Agenda
+        {
+            Task task;
+            const Agenda* next;
+        };
 
-        logging::core::get()->set_filter
-        (
-            logging::trivial::severity >= logging::trivial::trace
-        );
+        // A point in the search where one of several operators or methods has to be chosen.
+        struct ChoicePoint
+        {
+            const Agenda* agenda;
+            std::shared_ptr<const State> state;
+            std::size_t nextAlternative;
+
+            // Sizes to go back to before trying another alternative
+            std::size_t planSize;
+            std::size_t agendaSize;
+        };
     }
+
+    SearchDepthExceeded::SearchDepthExceeded(std::size_t maxSearchDepth) : 
+        std::runtime_error("TFD search exceeded the maximum depth of " + std::to_string(maxSearchDepth)) {}
+
+    TFD::TFD(const PlanningProblem& planningProblem, std::size_t maxSearchDepth) : 
+        m_planningProblem(planningProblem),
+        m_maxSearchDepth(maxSearchDepth) {}
 
     TFD::~TFD() {}
 
-    TFD::Plan TFD::TryToPlan()
+    void TFD::SetLogger(const Logger& logger)
     {
-        std::vector<Task> tasks;
-        Plan solutionPlan;
-        tasks.push_back(m_planningProblem.GetTopLevelTask());
-
-        BOOST_LOG_TRIVIAL(info) << "TryToPlan for: " << tasks.back().taskName;
-
-        return SeekPlan(tasks, m_planningProblem.GetInitialState(), solutionPlan);
+        m_logger = logger;
     }
 
-    TFD::Plan TFD::SeekPlan(const std::vector<Task>& tasks, const State& currentState, Plan& currentPlan)
+    // Depth-first search with backtracking. It keeps its own stack instead of being recursive,
+    // so that long plans cannot overflow the call stack.
+    std::optional<TFD::Plan> TFD::FindPlan() const
     {
-        if (tasks.empty())
+        const auto log = [this](const char* message, const std::string& taskName)
         {
-            BOOST_LOG_TRIVIAL(info) << "SeekPlan: No more tasks, returning current plan.";
-            if (not currentPlan.empty())
+            if (m_logger)
             {
-                BOOST_LOG_TRIVIAL(info) << "TFD found solution plan." << std::endl;
-                for (const auto& operatorWithParams : currentPlan)
-                {
-                    BOOST_LOG_TRIVIAL(info) << operatorWithParams.task.taskName;
-                }
+                m_logger(message + taskName);
             }
-            return currentPlan;
-        }
+        };
 
-        if (m_planningProblem.TaskIsOperator(tasks.back().taskName))
+        const PlanningDomain& domain = m_planningProblem.GetPlanningDomain();
+        Plan plan;
+        std::deque<Agenda> agendas; // growing or shrinking at the end keeps pointers valid
+        std::vector<ChoicePoint> choicePoints;
+
+        agendas.push_back({m_planningProblem.GetTopLevelTask(), nullptr});
+        choicePoints.push_back({&agendas.back(), 
+                                std::make_shared<const State>(m_planningProblem.GetInitialState()), 
+                                0, plan.size(), agendas.size()});
+
+        while (not choicePoints.empty())
         {
-            BOOST_LOG_TRIVIAL(trace) << "SeekPlan: Task is operator type.";
-            return SearchOperators(tasks, currentState, currentPlan);
-        }
+            ChoicePoint& current = choicePoints.back();
 
-        if (m_planningProblem.TaskIsMethod(tasks.back().taskName))
-        {
-            BOOST_LOG_TRIVIAL(trace) << "SeekPlan: Task is method type.";
-            return SearchMethods(tasks, currentState, currentPlan);
-        }
-
-        return {};
-    }
-
-    TFD::Plan TFD::SearchMethods(const std::vector<Task>& tasks, const State& currentState, Plan& currentPlan)
-    {
-        BOOST_LOG_TRIVIAL(trace) << "SearchMethods for " << tasks.back().taskName;
-        RelevantMethods relevantMethods = m_planningProblem.GetMethodsForTask(tasks.back(), currentState);
-        
-        if (not relevantMethods.empty())
-        {
-            BOOST_LOG_TRIVIAL(trace) << "SearchMethods: " << relevantMethods.size() <<  " relevant methods found.";
-
-            for (const auto& relevantMethod : relevantMethods)
+            if (current.agenda == nullptr)
             {
-                auto subTasks = relevantMethod.func(currentState, relevantMethod.task.parameters);
-                if (subTasks and not subTasks.value().empty())
-                {
-                    std::vector<Task> newTasks(tasks);
-                    newTasks.pop_back();
-                    newTasks.insert(newTasks.end(), subTasks.value().begin(), subTasks.value().end());
+                log("Found a plan", "");
+                return plan;
+            }
 
-                    auto solution = SeekPlan(newTasks, currentState, currentPlan);
-                    if (not solution.empty())
-                    {
-                        return solution;
-                    }
-                }
-            }            
-        }
-        else
-        {
-            BOOST_LOG_TRIVIAL(info) << "SearchMethods: No relevant methods found.";
-        }
-
-        BOOST_LOG_TRIVIAL(warning) << "SearchMethods: Failed to plan";
-        return {};
-    }
-
-    TFD::Plan TFD::SearchOperators(const std::vector<Task>& tasks, const State& currentState, Plan& currentPlan)
-    {
-        BOOST_LOG_TRIVIAL(trace) << "SearchOperators for " << tasks.back().taskName;
-        ApplicableOperators applicableOperators = m_planningProblem.GetOperatorsForTask(tasks.back(), currentState);
-        
-        if (not applicableOperators.empty())
-        {
-            for (const auto& chosenOperator : applicableOperators)
+            if (choicePoints.size() > m_maxSearchDepth)
             {
-                const auto newState = chosenOperator.func(currentState, chosenOperator.task.parameters);
-                
-                if (newState)
-                {
-                    std::vector<Task> newTasks(tasks);
-                    newTasks.pop_back();
-                    currentPlan.push_back(chosenOperator);
+                throw SearchDepthExceeded(m_maxSearchDepth);
+            }
 
-                    auto solution = SeekPlan(newTasks, newState.value(), currentPlan);
-                    if (not solution.empty())
+            // Undo what the previous alternative has added.
+            while (plan.size() > current.planSize)
+            {
+                plan.pop_back();
+            }
+            while (agendas.size() > current.agendaSize)
+            {
+                agendas.pop_back();
+            }
+
+            const Task& task = current.agenda->task;
+            std::optional<ChoicePoint> next;
+
+            if (const Operators* operators = domain.FindOperators(task.taskName))
+            {
+                while (not next and current.nextAlternative < operators->size())
+                {
+                    const auto& chosenOperator = (*operators)[current.nextAlternative++];
+                    if (auto newState = chosenOperator(*current.state, task.parameters))
                     {
-                        return solution;
+                        log("Applying operator ", task.taskName);
+                        plan.emplace_back(task, chosenOperator);
+                        next = ChoicePoint{current.agenda->next, 
+                                           std::make_shared<const State>(std::move(*newState)), 
+                                           0, plan.size(), agendas.size()};
                     }
                 }
             }
-        }
-        else
-        {
-            BOOST_LOG_TRIVIAL(warning) << "SearchOperators: No applicable operator found.";
+            else if (const Methods* methods = domain.FindMethods(task.taskName))
+            {
+                while (not next and current.nextAlternative < methods->size())
+                {
+                    const auto& chosenMethod = (*methods)[current.nextAlternative++];
+                    if (auto subtasks = chosenMethod(*current.state, task.parameters))
+                    {
+                        log("Decomposing ", task.taskName);
+                        const Agenda* agenda = current.agenda->next;
+                        for (auto subtask = subtasks->rbegin(); subtask != subtasks->rend(); ++subtask)
+                        {
+                            agendas.push_back({std::move(*subtask), agenda});
+                            agenda = &agendas.back();
+                        }
+                        next = ChoicePoint{agenda, current.state, 0, plan.size(), agendas.size()};
+                    }
+                }
+            }
+            else
+            {
+                log("No operator or method is defined for ", task.taskName);
+            }
+
+            if (next)
+            {
+                choicePoints.push_back(std::move(*next));
+            }
+            else
+            {
+                log("Backtracking from ", task.taskName);
+                choicePoints.pop_back();
+            }
         }
 
-        return {};
+        log("There is no plan", "");
+        return std::nullopt;
+    }
+
+    TFD::Plan TFD::TryToPlan() const
+    {
+        return FindPlan().value_or(Plan{});
     }
 }
