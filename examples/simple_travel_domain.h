@@ -22,7 +22,7 @@ namespace simple_travel
 
         using Object = std::string;
         using Location = std::string;
-        using Cash = std::size_t;
+        using Cash = double;
         using Distance = std::size_t;
         
         using PersonLocationTable = std::map<Object, Location>;

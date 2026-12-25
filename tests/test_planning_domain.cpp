@@ -3,6 +3,7 @@
 #include <optional>
 #include <any>
 #include <functional>
+#include <stdexcept>
 
 struct PlanningDomainTest : public ::testing::Test
 {
@@ -154,6 +155,18 @@ TEST_F(PlanningDomainTest, TaskIsMethod)
     ASSERT_TRUE(isMethod);
     isMethod = planningDomain.TaskIsMethod("TestOperator");
     ASSERT_FALSE(isMethod);
+}
+
+TEST_F(PlanningDomainTest, NameCannotBeOperatorAndMethod)
+{
+    const auto operatorFunc = std::bind(&PlanningDomainTest::Operator, this, std::placeholders::_1, std::placeholders::_2);
+    const auto methodFunc = std::bind(&PlanningDomainTest::Method, this, std::placeholders::_1, std::placeholders::_2);
+
+    planningDomain.AddOperator("TestOperator", operatorFunc);
+    planningDomain.AddMethod("TestMethod", methodFunc);
+
+    ASSERT_THROW(planningDomain.AddMethod("TestOperator", methodFunc), std::invalid_argument);
+    ASSERT_THROW(planningDomain.AddOperator("TestMethod", operatorFunc), std::invalid_argument);
 }
 
 int main(int argc, char** argv)

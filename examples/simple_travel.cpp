@@ -14,12 +14,12 @@ int main()
     task.parameters.push_back(simple_travel::SimpleTravelState::Location("park"));
     
     tfd_cpp::TFD tfd(simple_travel::CreatePlanningProblem(task));
-    tfd_cpp::TFD::Plan solutionPlan = tfd.TryToPlan();
+    const auto solutionPlan = tfd.FindPlan();
 
-    if (not solutionPlan.empty())
+    if (solutionPlan)
     {
         std::cout << "TFD found solution plan for Simple Travel Problem." << std::endl;
-        for (const auto& _operator : solutionPlan)
+        for (const auto& _operator : *solutionPlan)
         {
             std::cout <<  _operator.task.taskName << std::endl;
         }

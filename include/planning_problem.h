@@ -19,8 +19,9 @@ namespace tfd_cpp
         bool TaskIsMethod(const std::string& taskName) const;
         RelevantMethods GetMethodsForTask(const Task& task, const State& currentState) const;
         ApplicableOperators GetOperatorsForTask(const Task& task, const State& currentState) const;
-        State GetInitialState() const;
-        Task GetTopLevelTask() const;
+        const PlanningDomain& GetPlanningDomain() const;
+        const State& GetInitialState() const;
+        const Task& GetTopLevelTask() const;
 
     private:
         const PlanningDomain m_planningDomain;

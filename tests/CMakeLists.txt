@@ -1,13 +1,17 @@
-set(TFD_CPP_TESTS
-  test_planning_domain.cpp
-  test_planning_problem.cpp
-  test_tfd.cpp
-)
+find_package(GTest REQUIRED)
+include(GoogleTest)
 
-if(GTEST_FOUND AND BUILD_UNIT_TESTS)
-    add_executable(${TFD_CPP_LIBRARY}_test ${TFD_CPP_TESTS})
-    target_link_libraries(${PROJECT_NAME}_test ${TFD_CPP_LIBRARY}
-                                                ${GTEST_LIBRARIES}
-                                                ${GTEST_MAIN_LIBRARIES})
-    target_include_directories(${TFD_CPP_LIBRARY}_test PRIVATE gtest/include ${GTEST_INCLUDE_DIRS})
-endif()
+set(EXAMPLES_DIR ${PROJECT_SOURCE_DIR}/examples)
+
+add_executable(${TFD_CPP_LIBRARY}_test
+    test_planning_domain.cpp
+    test_planning_problem.cpp
+    test_simple_travel.cpp
+    test_tfd.cpp
+    ${EXAMPLES_DIR}/simple_travel_domain.cpp
+    ${EXAMPLES_DIR}/simple_travel_problem.cpp
+)
+target_include_directories(${TFD_CPP_LIBRARY}_test PRIVATE ${EXAMPLES_DIR})
+target_link_libraries(${TFD_CPP_LIBRARY}_test PRIVATE ${TFD_CPP_LIBRARY} GTest::GTest)
+
+gtest_discover_tests(${TFD_CPP_LIBRARY}_test)
